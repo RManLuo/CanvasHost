@@ -33,6 +33,8 @@
 #endif
 
 #ifdef __APPLE__
+  #include "platform/macos/display_wake.h"
+
   #include <display_device/macos/display_power.h>
   #include <display_device/macos/mac_api_layer.h>
   #include <display_device/macos/mac_display_device.h>
@@ -842,6 +844,11 @@ namespace display_device {
   }
 
   void configure_display(const config::video_t &video_config, const rtsp_stream::launch_session_t &session) {
+#ifdef __APPLE__
+    if (video_config.virtual_display == "enabled" && !platf::macos::wake_display_for_stream()) {
+      BOOST_LOG(warning) << "Display wake did not make the main display active. Continuing with normal encoder probing.";
+    }
+#endif
     const auto result {parse_configuration(video_config, session)};
     if (const auto *parsed_config {std::get_if<SingleDisplayConfiguration>(&result)}; parsed_config) {
       configure_display(*parsed_config);

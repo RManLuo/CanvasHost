@@ -70,6 +70,7 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/capture_guard.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/capture_guard.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/display.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/display_wake.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/input.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/native_touch.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/native_touch.h"

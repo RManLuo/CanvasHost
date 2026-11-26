@@ -1560,7 +1560,7 @@ supported on the current platform.
 <table>
     <tr>
         <td>Description</td>
-        <td colspan="2">On macOS, stream an existing display by default. Enable this option to create an extended virtual display matching the client's resolution and refresh rate. The vd_helper executable must be installed beside the host executable.</td>
+        <td colspan="2">On macOS, stream an existing display by default. Enable this option to create an extended virtual display matching the client's resolution and refresh rate. When launching or resuming with no active stream, the host attempts to wake a sleeping display before probing encoders. This does not unlock the Mac or wake a sleeping computer. The vd_helper executable must be installed beside the host executable.</td>
     </tr>
     <tr>
         <td>Default</td>
