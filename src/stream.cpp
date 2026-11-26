@@ -2277,6 +2277,9 @@ namespace stream {
 #endif
         } else {
           // We have no app running and also no clients anymore.
+#ifdef __APPLE__
+          platf::virtual_display_destroy();
+#endif
           revert_display_config = true;
           input::terminate_gamepads();
         }

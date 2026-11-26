@@ -11,7 +11,7 @@ extern "C" {
 #include <stdint.h>
 
 /**
- * @brief Create a virtual display with the specified resolution and refresh rate.
+ * @brief Reuse the application's virtual display, or create one with the requested mode.
  * @param width Display width in pixels.
  * @param height Display height in pixels.
  * @param fps Refresh rate in Hz.

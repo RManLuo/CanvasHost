@@ -355,6 +355,11 @@ namespace proc {
     _pipe.reset();
 
     bool has_run = _app_id > 0;
+#ifdef __APPLE__
+    if (has_run) {
+      platf::virtual_display_destroy();
+    }
+#endif
 
     // Only show the Stopped notification if we actually have an app to stop
     // Since terminate() is always run when a new app has started

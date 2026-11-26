@@ -10,6 +10,7 @@
  */
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
+#include <errno.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
@@ -23,6 +24,23 @@ extern char **environ;
 static pthread_mutex_t vd_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pid_t vd_helper_pid = 0;
 static uint32_t vd_display_id = 0;
+
+/**
+ * @brief Return the owned display while its helper is alive. Caller holds vd_mutex.
+ */
+static uint32_t current_display_locked(void) {
+  if (vd_helper_pid > 0) {
+    pid_t result;
+    do {
+      result = waitpid(vd_helper_pid, NULL, WNOHANG);
+    } while (result < 0 && errno == EINTR);
+    if (result == 0) return vd_display_id;
+    vd_helper_pid = 0;
+    vd_display_id = 0;
+    [[NSFileManager defaultManager] removeItemAtPath:@"/tmp/sunshine_vd_id" error:nil];
+  }
+  return 0;
+}
 
 // Get the path to the vd_helper binary (same directory as sunshine)
 static NSString *helperPath(void) {
@@ -43,15 +61,10 @@ static NSString *helperPath(void) {
 uint32_t virtual_display_create(int width, int height, int fps) {
   pthread_mutex_lock(&vd_mutex);
 
-  // Destroy existing display first
-  if (vd_helper_pid > 0) {
-    NSLog(@"[Sunshine] Killing existing vd_helper (pid=%d, display=%u) before creating new one",
-          vd_helper_pid, vd_display_id);
-    kill(vd_helper_pid, SIGTERM);
-    int status;
-    waitpid(vd_helper_pid, &status, 0);
-    vd_helper_pid = 0;
-    vd_display_id = 0;
+  uint32_t current = current_display_locked();
+  if (current) {
+    pthread_mutex_unlock(&vd_mutex);
+    return current;
   }
 
   NSString *helper = helperPath();
@@ -183,7 +196,7 @@ uint32_t virtual_display_create(int width, int height, int fps) {
 void virtual_display_destroy(void) {
   pthread_mutex_lock(&vd_mutex);
 
-  if (vd_helper_pid > 0) {
+  if (current_display_locked()) {
     uint32_t old_id = vd_display_id;
     pid_t old_pid = vd_helper_pid;
     NSLog(@"[Sunshine] Destroying virtual display %u (killing vd_helper pid=%d)", old_id, old_pid);
@@ -205,7 +218,7 @@ void virtual_display_destroy(void) {
 
 uint32_t virtual_display_get_id(void) {
   pthread_mutex_lock(&vd_mutex);
-  uint32_t result = vd_display_id;
+  uint32_t result = current_display_locked();
   pthread_mutex_unlock(&vd_mutex);
   return result;
 }

@@ -1382,6 +1382,9 @@ namespace nvhttp {
       response->close_connection_after_response = true;
 
       if (revert_display_configuration) {
+#ifdef __APPLE__
+        platf::virtual_display_destroy();
+#endif
         display_device::revert_configuration();
       }
     });

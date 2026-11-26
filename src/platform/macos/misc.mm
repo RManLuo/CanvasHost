@@ -295,7 +295,7 @@ namespace platf {
   }
 
   void streaming_will_stop() {
-    virtual_display_destroy();
+    // The application owns the display across transport disconnects.
   }
 
   std::uint32_t virtual_display_create(int width, int height, int fps) {
