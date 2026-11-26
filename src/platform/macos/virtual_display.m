@@ -58,7 +58,7 @@ static NSString *helperPath(void) {
   return [dir stringByAppendingPathComponent:@"vd_helper"];
 }
 
-uint32_t virtual_display_create(int width, int height, int fps) {
+uint32_t virtual_display_create(int width, int height, int fps, bool retina) {
   pthread_mutex_lock(&vd_mutex);
 
   uint32_t current = current_display_locked();
@@ -101,6 +101,7 @@ uint32_t virtual_display_create(int width, int height, int fps) {
     widthStr,
     heightStr,
     fpsStr,
+    retina ? "2x" : "1x",
     NULL
   };
 

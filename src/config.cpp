@@ -828,6 +828,7 @@ namespace config {
       {}  // wa
     },  // display_device
 
+    "2x"s,  // virtual_display_scale
     "disabled"s,  // virtual_display
     true,  // show_cursor
 
@@ -1769,6 +1770,7 @@ namespace config {
     string_f(vars, "output_name", video.output_name);
     string_restricted_f(vars, "sdr_colorspace", video.sdr_colorspace, {"auto"sv, "bt601"sv, "bt709"sv, "bt2020"sv});
     string_f(vars, "virtual_display", video.virtual_display);
+    string_restricted_f(vars, "virtual_display_scale", video.virtual_display_scale, {"1x"sv, "2x"sv});
     bool_f(vars, "show_cursor", video.show_cursor);
 
     generic_f(vars, "dd_configuration_option", video.dd.configuration_option, dd::config_option_from_view);

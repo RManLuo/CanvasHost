@@ -1576,6 +1576,10 @@ supported on the current platform.
     </tr>
 </table>
 
+### virtual_display_scale
+
+On macOS, newly created virtual displays prefer `2x` (HiDPI) by default. For example, a 3840 × 2160 stream uses a 1920 × 1080 logical desktop. Set `virtual_display_scale = 1x` for a native-size desktop. If macOS does not offer the requested mode, the helper retains the current mode. Reconnecting to an existing session preserves its display. End the application and start a new session to apply a new preference.
+
 ### show_cursor
 
 <table>

@@ -3,7 +3,7 @@
  * @brief Helper process to create and hold a CGVirtualDisplay.
  *
  * Spawned by Sunshine to create virtual displays in a clean process context.
- * Usage: vd_helper <width> <height> <fps>
+ * Usage: vd_helper <width> <height> <fps> [1x|2x]
  * Outputs: displayID on stdout (or "0" on failure)
  * Stays alive holding the display until SIGTERM is received.
  *
@@ -17,6 +17,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <signal.h>
+#include <string.h>
 #include <unistd.h>
 
 // Private CGVirtualDisplay API interface declarations (macOS 14+)
@@ -152,7 +153,7 @@ static void forceExtendMode(CGDirectDisplayID virtualID) {
 
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
-    if (argc != 4) {
+    if ((argc != 4 && argc != 5) || (argc == 5 && strcmp(argv[4], "1x") && strcmp(argv[4], "2x"))) {
       fprintf(stdout, "0\n");
       fflush(stdout);
       return 1;
@@ -161,6 +162,7 @@ int main(int argc, const char *argv[]) {
     int width = atoi(argv[1]);
     int height = atoi(argv[2]);
     int fps = atoi(argv[3]);
+    size_t scale = argc == 5 && strcmp(argv[4], "1x") == 0 ? 1 : 2;
 
     if (width <= 0 || height <= 0 || fps <= 0) {
       fprintf(stdout, "0\n");
@@ -286,35 +288,22 @@ int main(int argc, const char *argv[]) {
       forceExtendMode(resultID);
     }
 
-    // Step 3: Switch to native resolution (1x scale) mode.
-    // The display starts as retina 2x (logical=half, pixel=full).
-    // For streaming, we want native 1x (logical=full, pixel=full) to avoid
-    // compositor overhead that causes latency and FPS drops.
+    // Match both the desktop size in points and the stream size in pixels.
     {
       NSDictionary *opts = @{(NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES};
-      CFArrayRef allModes = CGDisplayCopyAllDisplayModes(resultID, (CFDictionaryRef)opts);
-      if (allModes) {
-        CGDisplayModeRef nativeMode = NULL;
-        CFIndex modeCount = CFArrayGetCount(allModes);
-        for (CFIndex i = 0; i < modeCount; i++) {
-          CGDisplayModeRef m = (CGDisplayModeRef)CFArrayGetValueAtIndex(allModes, i);
-          size_t lw = CGDisplayModeGetWidth(m);
-          size_t lh = CGDisplayModeGetHeight(m);
-          size_t pw = CGDisplayModeGetPixelWidth(m);
-          size_t ph = CGDisplayModeGetPixelHeight(m);
-          // Find the 1x native mode matching our requested resolution
-          if ((int)lw == width && (int)lh == height && pw == lw && ph == lh) {
-            nativeMode = m;
-            break;
-          }
+      CFArrayRef modes = CGDisplayCopyAllDisplayModes(resultID, (__bridge CFDictionaryRef)opts);
+      CGError err = kCGErrorNoneAvailable;
+      for (CFIndex i = 0; modes && i < CFArrayGetCount(modes); ++i) {
+        CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
+        if (CGDisplayModeGetPixelWidth(mode) == (size_t)width && CGDisplayModeGetPixelHeight(mode) == (size_t)height &&
+            CGDisplayModeGetWidth(mode) * scale == (size_t)width && CGDisplayModeGetHeight(mode) * scale == (size_t)height) {
+          err = CGDisplaySetDisplayMode(resultID, mode, NULL);
+          break;
         }
-        if (nativeMode) {
-          CGError modeErr = CGDisplaySetDisplayMode(resultID, nativeMode, NULL);
-          fprintf(stderr, "[vd_helper] Switched to native %dx%d (1x scale): %d\n", width, height, modeErr);
-        } else {
-          fprintf(stderr, "[vd_helper] Native %dx%d mode not found, staying at retina 2x\n", width, height);
-        }
-        CFRelease(allModes);
+      }
+      if (modes) CFRelease(modes);
+      if (err != kCGErrorSuccess) {
+        fprintf(stderr, "[vd_helper] Cannot select %dx%d at %zux (%d), keeping the current mode\n", width, height, scale, err);
       }
     }
 
@@ -333,6 +322,14 @@ int main(int argc, const char *argv[]) {
       forceExtendMode(resultID);
       usleep(500000);
       found = checkDisplayInList(resultID, &count);
+    }
+
+    CGDisplayModeRef actual = CGDisplayCopyDisplayMode(resultID);
+    if (actual) {
+      fprintf(stderr, "[vd_helper] Requested %zux, actual %zux%zu logical, %zux%zu pixels\n", scale,
+              CGDisplayModeGetWidth(actual), CGDisplayModeGetHeight(actual),
+              CGDisplayModeGetPixelWidth(actual), CGDisplayModeGetPixelHeight(actual));
+      CGDisplayModeRelease(actual);
     }
 
     fprintf(stderr, "[vd_helper] Display %u (%dx%d@%dHz) - %s in active list (%u total)\n",

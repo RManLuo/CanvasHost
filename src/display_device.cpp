@@ -873,7 +873,7 @@ namespace display_device {
         BOOST_LOG(info) << "Resuming with existing virtual display " << current;
         return;
       }
-      auto vd_id = platf::virtual_display_create(session.width, session.height, session.fps);
+      auto vd_id = platf::virtual_display_create(session.width, session.height, session.fps, video_config.virtual_display_scale == "2x");
       if (vd_id != 0) {
         BOOST_LOG(info) << "Created virtual display " << vd_id << " (" << session.width << "x" << session.height << "@" << session.fps << "Hz)";
         // Give the window server time to register the display before capture

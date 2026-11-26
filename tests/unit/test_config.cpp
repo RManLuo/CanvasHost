@@ -58,6 +58,23 @@ TEST(PenInjectConfigTest, LoadsPersistedMode) {
   EXPECT_FALSE(config::parse_pen_inject_mode("invalid"));
 }
 
+/** @brief New macOS virtual displays prefer Retina scaling unless overridden. */
+TEST(VirtualDisplayScaleTest, DefaultsToRetinaAndAcceptsNativeScale) {
+  const auto original = config::video.virtual_display_scale;
+  const auto modified = config::modified_config_settings;
+  const auto restore = util::fail_guard([&]() {
+    config::video.virtual_display_scale = original;
+    config::modified_config_settings = modified;
+  });
+  EXPECT_EQ(config::video.virtual_display_scale, "2x");
+  config::apply_config_for_test("virtual_display_scale = 3x\n");
+  EXPECT_EQ(config::video.virtual_display_scale, "2x");
+  config::apply_config_for_test("virtual_display_scale = 1x\n");
+  EXPECT_EQ(config::video.virtual_display_scale, "1x");
+  config::apply_config_for_test("virtual_display_scale = 2x\n");
+  EXPECT_EQ(config::video.virtual_display_scale, "2x");
+}
+
 using NvencPresetNameParam = std::pair<int, std::string_view>;
 
 /**

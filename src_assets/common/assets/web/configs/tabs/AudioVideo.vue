@@ -103,6 +103,14 @@ const config = ref(props.config)
               v-model="config.virtual_display"
               default="false"
     ></Checkbox>
+    <div v-if="platform === 'macos' && config.virtual_display === 'enabled'" class="mb-3">
+      <label for="virtual_display_scale" class="form-label">{{ $t('config.virtual_display_scale') }}</label>
+      <select id="virtual_display_scale" class="form-select" v-model="config.virtual_display_scale">
+        <option value="2x">2× (HiDPI)</option>
+        <option value="1x">1×</option>
+      </select>
+      <div class="form-text">{{ $t('config.virtual_display_scale_desc') }}</div>
+    </div>
     <Checkbox v-if="platform === 'macos'"
               class="mb-3"
               id="show_cursor"

@@ -269,6 +269,7 @@ namespace config {
       workarounds_t wa;  ///< Display-device compatibility workarounds.
     } dd;  ///< Display-device integration settings.
 
+    std::string virtual_display_scale;  ///< Preferred backing pixels per logical point on new macOS virtual displays.
     std::string virtual_display;  ///< "enabled" or "disabled" — whether to create on-demand virtual displays (macOS only).
     bool show_cursor;  ///< Whether to show the cursor in the captured stream.
 
