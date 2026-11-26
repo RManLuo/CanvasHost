@@ -91,16 +91,25 @@ uint32_t virtual_display_create(int width, int height, int fps) {
     NULL
   };
 
-  // Set up posix_spawn file actions: child's stdout → pipe write end
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_adddup2(&actions, pipefd[1], STDOUT_FILENO);
-  posix_spawn_file_actions_addclose(&actions, pipefd[0]);
-  posix_spawn_file_actions_addclose(&actions, pipefd[1]);
-
+  // Pass only the display-ID pipe and logging stream, never the host's listeners.
   pid_t pid;
-  int err = posix_spawn(&pid, argv[0], &actions, NULL, (char *const *)argv, environ);
-  posix_spawn_file_actions_destroy(&actions);
+  posix_spawnattr_t attr;
+  int err = posix_spawnattr_init(&attr);
+  if (err == 0) {
+    err = posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    posix_spawn_file_actions_t actions;
+    if (err == 0 && (err = posix_spawn_file_actions_init(&actions)) == 0) {
+      err = posix_spawn_file_actions_adddup2(&actions, pipefd[1], STDOUT_FILENO);
+      if (err == 0 && pipefd[0] != STDERR_FILENO && pipefd[1] != STDERR_FILENO) {
+        err = posix_spawn_file_actions_addinherit_np(&actions, STDERR_FILENO);
+      }
+      if (err == 0) {
+        err = posix_spawn(&pid, argv[0], &actions, &attr, (char *const *)argv, environ);
+      }
+      posix_spawn_file_actions_destroy(&actions);
+    }
+    posix_spawnattr_destroy(&attr);
+  }
 
   // Close write end in parent
   close(pipefd[1]);

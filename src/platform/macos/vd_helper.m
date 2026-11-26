@@ -362,8 +362,8 @@ int main(int argc, const char *argv[]) {
     fprintf(stdout, "%u\n", resultID);
     fflush(stdout);
 
-    // Keep alive via CFRunLoop
-    while (!shouldExit) {
+    // Also release the display if Sunshine exits without sending SIGTERM.
+    while (!shouldExit && getppid() != 1) {
       CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, false);
     }
 
