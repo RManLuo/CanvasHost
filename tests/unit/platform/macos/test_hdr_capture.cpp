@@ -62,6 +62,21 @@ TEST(MacosHdrCapture, MapsConfiguredNamesToADynamicRange) {
 }
 
 /**
+ * @brief A retained virtual display follows the new negotiation, including host-forced 10-bit SDR.
+ */
+TEST(MacosHdrCapture, VirtualRangeFollowsEachClientWithoutOverridingPhysicalPolicy) {
+  using enum capture_dynamic_range_e;
+  using platf::macos_hdr::stream_capture_range;
+  EXPECT_EQ(hdr_canonical, stream_capture_range(true, true, "sdr"));
+  EXPECT_EQ(sdr, stream_capture_range(true, false, "hdr_local"));
+  EXPECT_EQ(hdr_local, stream_capture_range(false, true, "hdr_local"));
+  EXPECT_EQ(sdr, stream_capture_range(false, true, "sdr"));
+  EXPECT_FALSE(platf::macos_hdr::requests_hdr(1, true));
+  EXPECT_FALSE(platf::macos_hdr::requests_hdr(0, false));
+  EXPECT_TRUE(platf::macos_hdr::requests_hdr(1, false));
+}
+
+/**
  * @brief An empty or unknown value keeps the dynamic range this platform captured before.
  */
 TEST(MacosHdrCapture, FallsBackToSdrForAnythingElse) {

@@ -3,7 +3,9 @@
  * @brief Definitions for display capture on macOS.
  */
 // system includes
+#include <chrono>
 #include <cmath>
+#include <thread>
 #include <cstring>
 #include <sys/sysctl.h>
 
@@ -17,6 +19,7 @@
 #include "src/platform/macos/hdr_capture.h"
 #include "src/platform/macos/misc.h"
 #include "src/platform/macos/nv12_zero_device.h"
+#include "src/platform/macos/virtual_display.h"
 #include "src/utility.h"
 #import "src/platform/macos/sc_capture.h"
 
@@ -320,6 +323,31 @@ namespace platf {
     }
 
     return arm64 != 0;
+  }
+
+  void macos_hdr::prepare_virtual_range(bool hdr) {
+    const auto id = platf::virtual_display_get_id();
+    if (!id || CGDisplayMirrorsDisplay(id) != kCGNullDirectDisplay) {
+      return;
+    }
+    const bool target_hdr = hdr && platform_supports_hdr_capture();
+    const size_t previous_width = CGDisplayPixelsWide(id);
+    // Always send the most recent request. A previous mode switch may still be settling.
+    if (!::virtual_display_request_range(id, target_hdr)) {
+      BOOST_LOG(warning) << "Could not request a range change for virtual display " << id;
+      return;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    double edr;
+    do {
+      edr = ::virtual_display_measure_edr(id);
+      if (edr >= 1.0 && macos_hdr::display_can_hdr(edr) == target_hdr && CGDisplayPixelsWide(id) == previous_width) {
+        BOOST_LOG(info) << "Virtual display " << id << ", client requested " << (hdr ? "HDR" : "SDR") << ", display headroom " << edr << "x";
+        return;
+      }
+      std::this_thread::sleep_for(50ms);
+    } while (std::chrono::steady_clock::now() < deadline);
+    BOOST_LOG(warning) << "Virtual display " << id << " did not reach " << (target_hdr ? "HDR" : "SDR") << ", headroom " << edr << "x";
   }
 
   struct sc_display_t: public display_t {
@@ -663,14 +691,15 @@ namespace platf {
           // from ScreenCaptureKit for every stream. The screen's capability and the machine's are
           // settled here, once, because the capture cannot change underneath a running encoder and
           // `is_hdr()` is what the encoder's colorspace decision reads.
-          const auto requested_range = macos_hdr::dynamic_range_from_view(config::video.vt.capture_dynamic_range_macos);
-          disp->maximum_potential_edr = display_potential_edr(selected_display_id);
+          const bool client_hdr = macos_hdr::requests_hdr(config.dynamicRange, config.force_sdr);
+          const auto requested_range = macos_hdr::stream_capture_range(vd_id && selected_display_id == vd_id, client_hdr, config::video.vt.capture_dynamic_range_macos);
+          disp->maximum_potential_edr = vd_id && selected_display_id == vd_id ? ::virtual_display_measure_edr(vd_id) : display_potential_edr(selected_display_id);
           const bool platform_supports_hdr = platform_supports_hdr_capture();
           disp->hdr_capture = macos_hdr::hdr_capture_enabled(macos_hdr::hdr_capture_request_t {
             .range = requested_range,
             .maximum_potential_edr = disp->maximum_potential_edr,
             .platform_supports_hdr = platform_supports_hdr,
-            .session_requests_10bit = config.dynamicRange > 0 && !config.force_sdr,
+            .session_requests_10bit = client_hdr,
           });
 
           if (disp->hdr_capture) {
@@ -682,7 +711,7 @@ namespace platf {
 
             BOOST_LOG(info) << "Capturing "sv << macos_hdr::to_string(requested_range) << " HDR from display "sv << selected_display_id << ", screen headroom "sv << disp->maximum_potential_edr << "x"sv;
           } else if (requested_range != macos_hdr::capture_dynamic_range_e::sdr) {
-            BOOST_LOG(warning) << "capture_dynamic_range_macos = "sv << macos_hdr::to_string(requested_range) << " but capturing SDR: screen headroom "sv << disp->maximum_potential_edr << "x, this machine can capture HDR: "sv << (platform_supports_hdr ? "yes"sv : "no"sv) << ", the client negotiated 10 bit: "sv << (config.dynamicRange > 0 ? "yes"sv : "no"sv);
+            BOOST_LOG(warning) << "Requested capture range "sv << macos_hdr::to_string(requested_range) << " but capturing SDR: screen headroom "sv << disp->maximum_potential_edr << "x, this machine can capture HDR: "sv << (platform_supports_hdr ? "yes"sv : "no"sv) << ", the client negotiated 10 bit: "sv << (config.dynamicRange > 0 ? "yes"sv : "no"sv);
           }
 
           disp->width = disp->sc_capture.frameWidth;

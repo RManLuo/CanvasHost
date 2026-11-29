@@ -4,6 +4,7 @@
  *
  * Spawned by Sunshine to create virtual displays in a clean process context.
  * Usage: vd_helper <width> <height> <fps> [1x|2x]
+ * Use --edr <displayID> to query live mode capability in a fresh AppKit process.
  * Outputs: displayID on stdout (or "0" on failure)
  * Stays alive holding the display until SIGTERM is received.
  *
@@ -22,6 +23,7 @@
 
 // Private CGVirtualDisplay API interface declarations (macOS 14+)
 @interface CGVirtualDisplayMode : NSObject
+@property (nonatomic) unsigned int transferFunction;  ///< 0 for SDR, 1 for PQ on supported systems.
 - (instancetype)initWithWidth:(unsigned int)width height:(unsigned int)height refreshRate:(double)refreshRate;
 @end
 
@@ -151,8 +153,46 @@ static void forceExtendMode(CGDirectDisplayID virtualID) {
   }
 }
 
+/** @brief Restore the requested point-to-pixel ratio after WindowServer installs a mode list. */
+static void selectDesktopScale(CGDirectDisplayID resultID, int width, int height, size_t scale) {
+  NSDictionary *opts = @{(NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES};
+  CFArrayRef modes = CGDisplayCopyAllDisplayModes(resultID, (__bridge CFDictionaryRef)opts);
+  CGError err = kCGErrorNoneAvailable;
+  for (CFIndex i = 0; modes && i < CFArrayGetCount(modes); ++i) {
+    CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
+    if (CGDisplayModeGetPixelWidth(mode) == (size_t)width && CGDisplayModeGetPixelHeight(mode) == (size_t)height &&
+        CGDisplayModeGetWidth(mode) * scale == (size_t)width && CGDisplayModeGetHeight(mode) * scale == (size_t)height) {
+      CGDisplayConfigRef txn = NULL;
+      err = CGBeginDisplayConfiguration(&txn);
+      if (err == kCGErrorSuccess) {
+        err = CGConfigureDisplayWithDisplayMode(txn, resultID, mode, NULL);
+        if (!err) err = CGCompleteDisplayConfiguration(txn, kCGConfigureForSession);
+        else CGCancelDisplayConfiguration(txn);
+      }
+      break;
+    }
+  }
+  if (modes) CFRelease(modes);
+  if (err != kCGErrorSuccess) {
+    fprintf(stderr, "[vd_helper] Cannot select %dx%d at %zux (%d), keeping the current mode\n", width, height, scale, err);
+  }
+}
+
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
+    if (argc == 3 && strcmp(argv[1], "--edr") == 0) {
+      char *end = NULL;
+      unsigned long id = strtoul(argv[2], &end, 10);
+      if (*end || !id || id > UINT32_MAX) return 1;
+      [NSApplication sharedApplication];
+      for (NSScreen *screen in [NSScreen screens]) {
+        if ([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == id) {
+          printf("%.17g\n", (double)screen.maximumPotentialExtendedDynamicRangeColorComponentValue);
+          return 0;
+        }
+      }
+      return 1;
+    }
     if ((argc != 4 && argc != 5) || (argc == 5 && strcmp(argv[4], "1x") && strcmp(argv[4], "2x"))) {
       fprintf(stdout, "0\n");
       fflush(stdout);
@@ -288,24 +328,7 @@ int main(int argc, const char *argv[]) {
       forceExtendMode(resultID);
     }
 
-    // Match both the desktop size in points and the stream size in pixels.
-    {
-      NSDictionary *opts = @{(NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES};
-      CFArrayRef modes = CGDisplayCopyAllDisplayModes(resultID, (__bridge CFDictionaryRef)opts);
-      CGError err = kCGErrorNoneAvailable;
-      for (CFIndex i = 0; modes && i < CFArrayGetCount(modes); ++i) {
-        CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
-        if (CGDisplayModeGetPixelWidth(mode) == (size_t)width && CGDisplayModeGetPixelHeight(mode) == (size_t)height &&
-            CGDisplayModeGetWidth(mode) * scale == (size_t)width && CGDisplayModeGetHeight(mode) * scale == (size_t)height) {
-          err = CGDisplaySetDisplayMode(resultID, mode, NULL);
-          break;
-        }
-      }
-      if (modes) CFRelease(modes);
-      if (err != kCGErrorSuccess) {
-        fprintf(stderr, "[vd_helper] Cannot select %dx%d at %zux (%d), keeping the current mode\n", width, height, scale, err);
-      }
-    }
+    selectDesktopScale(resultID, width, height, scale);
 
     // Wait for mode switch to take effect
     usleep(500000); // 500ms
@@ -356,6 +379,30 @@ int main(int argc, const char *argv[]) {
               CGDisplayMirrorsDisplay(resultID));
     }
 
+    // The helper alone owns the modes. Serialize updates on the main queue, without
+    // recreating the display or running the desktop isolation/restore lifecycle.
+    __block unsigned int activeTransfer = 0;
+    dispatch_source_t rangeSources[2];
+    for (unsigned int pq = 0; pq < 2; ++pq) {
+      int sig = pq ? SIGUSR1 : SIGUSR2;
+      signal(sig, SIG_IGN);
+      rangeSources[pq] = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, sig, 0, dispatch_get_main_queue());
+      dispatch_source_set_event_handler(rangeSources[pq], ^{
+        if (activeTransfer == pq || ![nativeMode respondsToSelector:@selector(setTransferFunction:)]) return;
+        for (CGVirtualDisplayMode *mode in settings.modes) mode.transferFunction = pq;
+        if ([display applySettings:settings]) {
+          // WindowServer replaces the mode list asynchronously. Restore the chosen HiDPI mode
+          // in the GUI session, not just for the helper process.
+          usleep(300000);
+          selectDesktopScale(resultID, width, height, scale);
+          activeTransfer = pq;
+        } else {
+          fprintf(stderr, "[vd_helper] Could not switch display %u to %s\n", resultID, pq ? "HDR" : "SDR");
+        }
+      });
+      dispatch_resume(rangeSources[pq]);
+    }
+
     fprintf(stdout, "%u\n", resultID);
     fflush(stdout);
 
@@ -365,6 +412,7 @@ int main(int argc, const char *argv[]) {
     }
 
     fprintf(stderr, "[vd_helper] Shutting down, releasing display %u\n", resultID);
+    for (unsigned int i = 0; i < 2; ++i) dispatch_source_cancel(rangeSources[i]);
     keepAlive = nil;
     keepDesc = nil;
   }

@@ -22,6 +22,16 @@ extern "C" {
 uint32_t virtual_display_create(int width, int height, int fps, bool retina);
 
 /**
+ * @brief Measure a virtual screen's current mode in a fresh AppKit process.
+ * @param display_id CoreGraphics ID to look up, never an index in the screen list.
+ * @return Measured potential headroom, or zero if the probe failed.
+ */
+double virtual_display_measure_edr(uint32_t display_id);
+
+/** @brief Signal the helper only if it still owns this exact display. */
+bool virtual_display_request_range(uint32_t display_id, bool hdr);
+
+/**
  * @brief Destroy the currently active virtual display.
  */
 void virtual_display_destroy(void);

@@ -32,6 +32,9 @@ extern "C" {
 #include "stream.h"
 #include "sync.h"
 #include "video.h"
+#ifdef __APPLE__
+  #include "platform/macos/hdr_capture.h"
+#endif
 
 namespace asio = boost::asio;
 
@@ -1337,6 +1340,13 @@ namespace rtsp_stream {
       }
     }
 
+#ifdef __APPLE__
+    // ANNOUNCE is authoritative on both launch and resume. Encoder probes never switch
+    // the desktop, and a second concurrent client must not change the first one's screen.
+    if (server->session_count() == 0) {
+      platf::macos_hdr::prepare_virtual_range(platf::macos_hdr::requests_hdr(config.monitor.dynamicRange, config.monitor.force_sdr));
+    }
+#endif
     auto stream_session = stream::session::alloc(config, session);
     server->insert(stream_session);
 

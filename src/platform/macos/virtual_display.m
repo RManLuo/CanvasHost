@@ -11,6 +11,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
@@ -192,6 +193,38 @@ uint32_t virtual_display_create(int width, int height, int fps, bool retina) {
 
   pthread_mutex_unlock(&vd_mutex);
   return displayID;
+}
+
+double virtual_display_measure_edr(uint32_t display_id) {
+  @autoreleasepool {
+    NSString *path = helperPath();
+    if (!display_id || !path) return 0;
+    // Potential headroom is fixed when an NSScreen object is created. Sample in
+    // a fresh process rather than reusing the host's pre-switch AppKit snapshot.
+    NSTask *probe = [[NSTask alloc] init];
+    probe.executableURL = [NSURL fileURLWithPath:path];
+    probe.arguments = @[@"--edr", @(display_id).stringValue];
+    NSPipe *result = [NSPipe pipe];
+    probe.standardOutput = result;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    probe.terminationHandler = ^(NSTask *task) { dispatch_semaphore_signal(done); };
+    if (![probe launchAndReturnError:NULL]) return 0;
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC))) {
+      if (probe.running) [probe terminate];
+      return 0;
+    }
+    if (probe.terminationStatus != 0) return 0;
+    NSData *data = [result.fileHandleForReading readDataToEndOfFile];
+    double value = [[[NSString alloc] initWithData:data encoding:NSASCIIStringEncoding] doubleValue];
+    return isfinite(value) && value >= 1.0 ? value : 0;
+  }
+}
+
+bool virtual_display_request_range(uint32_t display_id, bool hdr) {
+  pthread_mutex_lock(&vd_mutex);
+  bool sent = display_id && current_display_locked() == display_id && kill(vd_helper_pid, hdr ? SIGUSR1 : SIGUSR2) == 0;
+  pthread_mutex_unlock(&vd_mutex);
+  return sent;
 }
 
 void virtual_display_destroy(void) {

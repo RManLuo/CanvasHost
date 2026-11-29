@@ -21,6 +21,9 @@
 
 namespace platf::macos_hdr {
 
+  /** @brief Apply the first active client's negotiation to the owned desktop before capture starts. */
+  void prepare_virtual_range(bool hdr);
+
   /**
    * @brief The dynamic range ScreenCaptureKit is asked to capture.
    */
@@ -163,6 +166,19 @@ namespace platf::macos_hdr {
       return capture_dynamic_range_e::hdr_local;
     }
     return capture_dynamic_range_e::sdr;
+  }
+
+  /** @brief Distinguish a negotiated HDR stream from host-forced 10-bit SDR. */
+  constexpr bool requests_hdr(int dynamic_range, bool force_sdr) {
+    return dynamic_range > 0 && !force_sdr;
+  }
+
+  /** @brief Follow the client for our virtual display and retain the configured policy elsewhere. */
+  inline capture_dynamic_range_e stream_capture_range(bool owned_virtual, bool hdr, std::string_view configured) {
+    if (owned_virtual) {
+      return hdr ? capture_dynamic_range_e::hdr_canonical : capture_dynamic_range_e::sdr;
+    }
+    return dynamic_range_from_view(configured);
   }
 
   /**
