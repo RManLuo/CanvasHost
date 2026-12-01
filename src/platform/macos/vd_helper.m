@@ -17,6 +17,7 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import "virtual_display_serial.h"
 #include <signal.h>
 #include <string.h>
 #include <unistd.h>
@@ -232,7 +233,13 @@ int main(int argc, const char *argv[]) {
     desc.name = @"Sunshine Virtual Display";
     desc.vendorID = 0xF0F0;
     desc.productID = 0x5678;
-    desc.serialNum = arc4random();
+    NSString *stateDir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/CanvasHost/VirtualDisplay"];
+    desc.serialNum = virtualDisplaySerial(stateDir);
+    if (!desc.serialNum) {
+      fprintf(stderr, "[vd_helper] Cannot persist virtual display serial\n");
+      puts("0");
+      return 1;
+    }
     desc.maxPixelsWide = (unsigned int)width;
     desc.maxPixelsHigh = (unsigned int)height;
     // Fixed 27" monitor physical size — do NOT scale linearly with resolution.
